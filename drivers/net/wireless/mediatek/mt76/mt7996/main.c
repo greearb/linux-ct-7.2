@@ -428,7 +428,7 @@ int mt7996_vif_link_add(struct mt76_phy *mphy, struct ieee80211_vif *vif,
 	if ((mvif->mt76.valid_links & BIT(link_conf->link_id)) &&
 	    !mlink->offchannel) {
 		if (mlink->band_idx != band_idx) {
-			ophy = mt7996_band_phy(dev, mlink->band_idx);
+			ophy = __mt7996_phy(dev, msta_link->wcid.phy_idx);
 			ophy->omac_mask &= ~BIT_ULL(mlink->omac_idx);
 			dev->mld_idx_mask &= ~BIT_ULL(link->mld_idx);
 
