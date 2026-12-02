@@ -2782,8 +2782,12 @@ ieee80211_get_adjusted_he_cap(const struct ieee80211_conn_settings *conn,
 
 
 		/* Disable MU related OFDMA stuff too */
-		elem->phy_cap_info[6] &= ~IEEE80211_HE_PHY_CAP6_PARTIAL_BANDWIDTH_DL_MUMIMO;
 		elem->phy_cap_info[2] &= ~IEEE80211_HE_PHY_CAP2_UL_MU_PARTIAL_MU_MIMO;
+		elem->phy_cap_info[2] &= ~IEEE80211_HE_PHY_CAP2_UL_MU_FULL_MU_MIMO;
+		elem->phy_cap_info[4] &= ~IEEE80211_HE_PHY_CAP4_MU_BEAMFORMER;
+		elem->phy_cap_info[6] &= ~IEEE80211_HE_PHY_CAP6_PARTIAL_BANDWIDTH_DL_MUMIMO;
+
+		elem->mac_cap_info[5] |= IEEE80211_HE_MAC_CAP5_OM_CTRL_UL_MU_DATA_DIS_RX;
 	}
 }
 
@@ -4783,6 +4787,11 @@ int ieee80211_put_eht_cap(struct sk_buff *skb,
 		fixed.phy_cap_info[7] &= ~IEEE80211_EHT_PHY_CAP7_NON_OFDMA_UL_MU_MIMO_320MHZ;
 		fixed.phy_cap_info[8] &= ~IEEE80211_EHT_PHY_CAP8_RX_1024QAM_WIDER_BW_DL_OFDMA;
 		fixed.phy_cap_info[8] &= ~IEEE80211_EHT_PHY_CAP8_RX_4096QAM_WIDER_BW_DL_OFDMA;
+
+		/* And MU related stuff as well, which also will not work with virtual stations */
+		fixed.phy_cap_info[7] &= ~IEEE80211_EHT_PHY_CAP7_MU_BEAMFORMER_80MHZ;
+		fixed.phy_cap_info[7] &= ~IEEE80211_EHT_PHY_CAP7_MU_BEAMFORMER_160MHZ;
+		fixed.phy_cap_info[7] &= ~IEEE80211_EHT_PHY_CAP7_MU_BEAMFORMER_320MHZ;
 	}
 
 	ie_len = 2 + 1 + sizeof(eht_cap->eht_cap_elem) + mcs_nss_len + ppet_len;
