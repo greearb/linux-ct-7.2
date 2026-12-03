@@ -1882,6 +1882,18 @@ static struct packet_type ip_packet_type __read_mostly = {
 	.list_func = ip_list_rcv,
 };
 
+unsigned int ct_ipv4_debug;
+
+static struct ctl_table ipv4_table[] = {
+	{
+		.procname	= "ct_debug",
+		.data		= &ct_ipv4_debug,
+		.maxlen		= sizeof(int),
+		.mode		= 0644,
+		.proc_handler	= proc_dointvec
+	},
+};
+
 static int __init inet_init(void)
 {
 	struct inet_protosw *q;
@@ -1956,6 +1968,12 @@ static int __init inet_init(void)
 	/*
 	 *	Set the ARP module up
 	 */
+
+	struct ctl_table_header *hdr;
+
+	hdr = register_net_sysctl(&init_net, "net/ipv4", ipv4_table);
+	if (!hdr)
+		return -ENOMEM;
 
 	arp_init();
 

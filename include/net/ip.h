@@ -42,6 +42,13 @@ extern unsigned int sysctl_fib_sync_mem;
 extern unsigned int sysctl_fib_sync_mem_min;
 extern unsigned int sysctl_fib_sync_mem_max;
 
+extern unsigned int ct_ipv4_debug;
+
+/* Verbose logs on every arp */
+#define IPV4_CT_DEBUG_LOG_ARP 0
+/* Log FIB netdev change events */
+#define IPV4_CT_DEBUG_LOG_LOWER 1
+
 struct sock;
 
 struct inet_skb_parm {

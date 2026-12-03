@@ -1520,10 +1520,15 @@ static int fib_netdev_event(struct notifier_block *this, unsigned long event, vo
 		break;
 	case NETDEV_CHANGE:
 		flags = netif_get_flags(dev);
-		if (flags & (IFF_RUNNING | IFF_LOWER_UP))
+		if (flags & (IFF_RUNNING | IFF_LOWER_UP)) {
 			fib_sync_up(dev, RTNH_F_LINKDOWN);
-		else
+			if (ct_ipv4_debug & BIT(IPV4_CT_DEBUG_LOG_LOWER))
+				pr_info("%s: dev %s going up\n", __func__, netdev_name(dev));
+		} else {
 			fib_sync_down_dev(dev, event, false);
+			if (ct_ipv4_debug & BIT(IPV4_CT_DEBUG_LOG_LOWER))
+				pr_info("%s: dev %s going down\n", __func__, netdev_name(dev));
+		}
 		rt_cache_flush(net);
 		break;
 	case NETDEV_CHANGEMTU:

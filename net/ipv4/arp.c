@@ -127,6 +127,10 @@ static void arp_error_report(struct neighbour *neigh, struct sk_buff *skb);
 static void parp_redo(struct sk_buff *skb);
 static int arp_is_multicast(const void *pkey);
 
+#define arp_dbg(...) \
+	if (unlikely(ct_ipv4_debug & BIT(IPV4_CT_DEBUG_LOG_ARP))) \
+		pr_info(__VA_ARGS__);
+
 static const struct neigh_ops arp_generic_ops = {
 	.family =		AF_INET,
 	.solicit =		arp_solicit,
@@ -784,21 +788,28 @@ static int arp_process(struct net *net, struct sock *sk, struct sk_buff *skb)
 		arp_ptr += dev->addr_len;
 	}
 	memcpy(&tip, arp_ptr, 4);
+
+	arp_dbg("%s: Got ARP op=%d sender=%pM target=%pM sender_ip=%pI4 target_ip=%pI4\n",
+		__func__, be16_to_cpu(arp->ar_op), sha, tha, &sip, &tip);
 /*
  *	Check for bad requests for 127.x.x.x and requests for multicast
  *	addresses.  If this is one such, delete it.
  */
 	if (ipv4_is_multicast(tip) ||
-	    (!IN_DEV_ROUTE_LOCALNET(in_dev) && ipv4_is_loopback(tip)))
+	    (!IN_DEV_ROUTE_LOCALNET(in_dev) && ipv4_is_loopback(tip))) {
+		arp_dbg("%s: Ignoring bad loopback or multicast request\n", __func__);
 		goto out_free_skb;
+	}
 
  /*
   *	For some 802.11 wireless deployments (and possibly other networks),
   *	there will be an ARP proxy and gratuitous ARP frames are attacks
   *	and thus should not be accepted.
   */
-	if (sip == tip && IN_DEV_ORCONF(in_dev, DROP_GRATUITOUS_ARP))
+	if (sip == tip && IN_DEV_ORCONF(in_dev, DROP_GRATUITOUS_ARP)) {
+		arp_dbg("%s: Ignoring gratuitous ARP\n", __func__);
 		goto out_free_skb;
+	}
 
 /*
  *     Special case: We must set Frame Relay source Q.922 address
@@ -828,18 +839,27 @@ static int arp_process(struct net *net, struct sock *sk, struct sk_buff *skb)
 			    iptunnel_metadata_reply(skb_metadata_dst(skb),
 						    GFP_ATOMIC);
 
+	arp_dbg("%s: reply_dst is %p\n", __func__, reply_dst);
+
 	/* Special case: IPv4 duplicate address detection packet (RFC2131) */
 	if (sip == 0) {
 		if (arp->ar_op == htons(ARPOP_REQUEST) &&
 		    inet_addr_type_dev_table(net, dev, tip) == RTN_LOCAL &&
-		    !arp_ignore(in_dev, sip, tip))
+		    !arp_ignore(in_dev, sip, tip)) {
+			arp_dbg("%s: RFC2131 sending reply to %pM to %pM\n", __func__,
+				sha, dev->dev_addr);
 			arp_send_dst(ARPOP_REPLY, ETH_P_ARP, sip, dev, tip,
 				     sha, dev->dev_addr, sha, reply_dst);
+		}
+		else {
+			arp_dbg("%s: RFC2131 dropping dup\n", __func__);
+		}
 		goto out_consume_skb;
 	}
 
 	if (arp->ar_op == htons(ARPOP_REQUEST) &&
 	    ip_route_input_noref(skb, tip, sip, 0, dev) == 0) {
+		arp_dbg("%s: Handling ARP request\n", __func__);
 
 		rt = skb_rtable(skb);
 		addr_type = rt->rt_type;
@@ -848,17 +868,31 @@ static int arp_process(struct net *net, struct sock *sk, struct sk_buff *skb)
 			int dont_send;
 
 			dont_send = arp_ignore(in_dev, sip, tip);
-			if (!dont_send && IN_DEV_ARPFILTER(in_dev))
+			arp_dbg("%s: local, arp_ignore=%d\n", __func__, dont_send);
+			if (!dont_send && IN_DEV_ARPFILTER(in_dev)) {
 				dont_send = arp_filter(sip, tip, dev);
+				arp_dbg("%s: local, arp_filter=%d\n", __func__, dont_send);
+			}
 			if (!dont_send) {
 				n = neigh_event_ns(&arp_tbl, sha, &sip, dev);
 				if (n) {
+					arp_dbg("%s: local; sending reply to %pM to %pM\n",
+						__func__, sha, dev->dev_addr);
 					arp_send_dst(ARPOP_REPLY, ETH_P_ARP,
 						     sip, dev, tip, sha,
 						     dev->dev_addr, sha,
 						     reply_dst);
 					neigh_release(n);
+				} else {
+					arp_dbg("%s: local, neighbor not found\n", __func__);
 				}
+			}
+			else {
+				u32 flags = netif_get_flags(dev);
+				arp_dbg("%s: failed arp filter lookup flags=0x%x LOWER_UP=%d RUNNING=%d\n",
+				        __func__, flags,
+					!!(flags & IFF_LOWER_UP),
+					!!(flags & IFF_RUNNING));
 			}
 			goto out_consume_skb;
 		} else if (IN_DEV_FORWARD(in_dev)) {
@@ -867,6 +901,7 @@ static int arp_process(struct net *net, struct sock *sk, struct sk_buff *skb)
 			     arp_fwd_pvlan(in_dev, dev, rt, sip, tip) ||
 			     (rt->dst.dev != dev &&
 			      pneigh_lookup(&arp_tbl, net, &tip, dev)))) {
+				arp_dbg("%s: forward, unicast, found\n", __func__);
 				n = neigh_event_ns(&arp_tbl, sha, &sip, dev);
 				if (n)
 					neigh_release(n);
@@ -874,11 +909,14 @@ static int arp_process(struct net *net, struct sock *sk, struct sk_buff *skb)
 				if (NEIGH_CB(skb)->flags & LOCALLY_ENQUEUED ||
 				    skb->pkt_type == PACKET_HOST ||
 				    NEIGH_VAR(in_dev->arp_parms, PROXY_DELAY) == 0) {
+					arp_dbg("%s: forward; sending reply to %pM to %pM\n",
+						__func__, sha, dev->dev_addr);
 					arp_send_dst(ARPOP_REPLY, ETH_P_ARP,
 						     sip, dev, tip, sha,
 						     dev->dev_addr, sha,
 						     reply_dst);
 				} else {
+					arp_dbg("%s: forward; Enqueuing neighbor\n", __func__);
 					pneigh_enqueue(&arp_tbl,
 						       in_dev->arp_parms, skb);
 					goto out_free_dst;
@@ -889,8 +927,10 @@ static int arp_process(struct net *net, struct sock *sk, struct sk_buff *skb)
 	}
 
 	/* Update our ARP tables */
+	arp_dbg("%s: Updating ARP table\n", __func__);
 
 	n = __neigh_lookup(&arp_tbl, &sip, dev, 0);
+	arp_dbg("%s: Lookup neighbor without create: %p\n", __func__, n);
 
 	addr_type = -1;
 	if (n || arp_accept(in_dev, sip)) {
@@ -903,6 +943,8 @@ static int arp_process(struct net *net, struct sock *sk, struct sk_buff *skb)
 		   It is possible, that this option should be enabled for some
 		   devices (strip is candidate)
 		 */
+		arp_dbg("%s: ARP accepted\n", __func__);
+
 		if (!n &&
 		    (is_garp ||
 		     (arp->ar_op == htons(ARPOP_REPLY) &&
@@ -910,8 +952,12 @@ static int arp_process(struct net *net, struct sock *sk, struct sk_buff *skb)
 		       (addr_type < 0 &&
 			/* postpone calculation to as late as possible */
 			inet_addr_type_dev_table(net, dev, sip) ==
-				RTN_UNICAST)))))
+				RTN_UNICAST))))) {
 			n = __neigh_lookup(&arp_tbl, &sip, dev, 1);
+			arp_dbg("%s: Lookup neighbor with create: %p\n", __func__, n);
+		}
+	} else {
+		arp_dbg("%s: ARP not accepted\n", __func__);
 	}
 
 	if (n) {
@@ -934,6 +980,7 @@ static int arp_process(struct net *net, struct sock *sk, struct sk_buff *skb)
 		if (arp->ar_op != htons(ARPOP_REPLY) ||
 		    skb->pkt_type != PACKET_HOST)
 			state = NUD_STALE;
+		arp_dbg("%s: Updating neighbor %pM %pI4 state=%d\n", __func__, sha, &sip, state);
 		neigh_update(n, sha, state,
 			     override ? NEIGH_UPDATE_F_OVERRIDE : 0, 0);
 		neigh_release(n);
@@ -971,11 +1018,15 @@ static int arp_rcv(struct sk_buff *skb, struct net_device *dev,
 	enum skb_drop_reason drop_reason;
 	const struct arphdr *arp;
 
+	arp_dbg("%s: Received ARP packet on dev %s\n", __func__, netdev_name(dev));
+
 	/* do not tweak dropwatch on an ARP we will ignore */
 	if (dev->flags & IFF_NOARP ||
 	    skb->pkt_type == PACKET_OTHERHOST ||
-	    skb->pkt_type == PACKET_LOOPBACK)
+	    skb->pkt_type == PACKET_LOOPBACK) {
+		arp_dbg("%s: Ignoring bad loopback or multicast request\n", __func__);
 		goto consumeskb;
+	}
 
 	skb = skb_share_check(skb, GFP_ATOMIC);
 	if (!skb)
@@ -983,11 +1034,14 @@ static int arp_rcv(struct sk_buff *skb, struct net_device *dev,
 
 	/* ARP header, plus 2 device addresses, plus 2 IP addresses.  */
 	drop_reason = pskb_may_pull_reason(skb, arp_hdr_len(dev));
-	if (drop_reason != SKB_NOT_DROPPED_YET)
+	if (drop_reason != SKB_NOT_DROPPED_YET) {
+		arp_dbg("%s: Dropping ARP reason=%d\n", __func__, drop_reason);
 		goto freeskb;
+	}
 
 	arp = arp_hdr(skb);
 	if (arp->ar_hln != dev->addr_len || arp->ar_pln != 4) {
+		arp_dbg("%s: Dropping ARP due to invalid header\n", __func__);
 		drop_reason = SKB_DROP_REASON_NOT_SPECIFIED;
 		goto freeskb;
 	}
