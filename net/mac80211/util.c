@@ -2764,7 +2764,7 @@ ieee80211_get_adjusted_he_cap(const struct ieee80211_conn_settings *conn,
 
 	if (conn->conn_flags & IEEE80211_CONN_DISABLE_OFDMA) {
 		pr_info("adjust-he-cap, disabling OFDMA.");
-		elem->mac_cap_info[3] &= ~IEEE80211_HE_MAC_CAP3_OMI_CONTROL;
+		elem->mac_cap_info[3] |= IEEE80211_HE_MAC_CAP3_OMI_CONTROL;
 		elem->mac_cap_info[3] &= ~IEEE80211_HE_MAC_CAP3_OFDMA_RA;
 		elem->mac_cap_info[5] &= ~IEEE80211_HE_MAC_CAP5_HT_VHT_TRIG_FRAME_RX;
 		elem->phy_cap_info[0] &= ~IEEE80211_HE_PHY_CAP0_CHANNEL_WIDTH_SET_RU_MAPPING_IN_2G;
