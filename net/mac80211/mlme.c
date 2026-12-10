@@ -7222,6 +7222,19 @@ static bool ieee80211_assoc_success(struct ieee80211_sub_if_data *sdata,
 	if (ifmgd->use_4addr)
 		ieee80211_send_4addr_nullfunc(local, sdata);
 
+	{
+		struct ieee80211_conn_settings *conn_settings =
+			&assoc_data->link[assoc_data->assoc_link_id].conn;
+
+		/* If disabling OFDMA, send a QoS Null function w/ the +HTC
+		 * HE variant with extra OFDMA bits disabled
+		 */
+		if (!ieee80211_hw_check(&local->hw, DOESNT_SUPPORT_QOS_NDP) &&
+		    (conn_settings->mode >= IEEE80211_CONN_MODE_HE) &&
+		    (conn_settings->conn_flags & IEEE80211_CONN_DISABLE_OFDMA))
+			ieee80211_send_nullfunc(local, sdata, false);
+	}
+
 	/*
 	 * Start timer to probe the connection to the AP now.
 	 * Also start the timer that will detect beacon loss.

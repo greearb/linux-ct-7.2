@@ -6268,10 +6268,15 @@ struct sk_buff *ieee80211_nullfunc_get(struct ieee80211_hw *hw,
 {
 	struct ieee80211_sub_if_data *sdata = vif_to_sdata(vif);
 	struct ieee80211_local *local = sdata->local;
+	struct ieee80211_if_managed *ifmgd = &sdata->u.mgd;
 	struct ieee80211_link_data *link = NULL;
 	struct ieee80211_hdr_3addr *nullfunc;
+	struct ieee80211_mgd_assoc_data *assoc_data = ifmgd->assoc_data;
+	struct ieee80211_conn_settings *conn_settings =
+		&assoc_data->link[assoc_data->assoc_link_id].conn;
 	struct sk_buff *skb;
 	bool qos = false;
+	bool disable_ofdma = false;
 
 	if (WARN_ON(vif->type != NL80211_IFTYPE_STATION))
 		return NULL;
@@ -6287,6 +6292,10 @@ struct sk_buff *ieee80211_nullfunc_get(struct ieee80211_hw *hw,
 
 		sta = sta_info_get(sdata, vif->cfg.ap_addr);
 		qos = sta && sta->sta.wme;
+
+		disable_ofdma = qos &&
+			(conn_settings->mode >= IEEE80211_CONN_MODE_HE) &&
+			(conn_settings->conn_flags & IEEE80211_CONN_DISABLE_OFDMA);
 	}
 
 	if (link_id >= 0) {
@@ -6315,6 +6324,46 @@ struct sk_buff *ieee80211_nullfunc_get(struct ieee80211_hw *hw,
 		skb->priority = 7;
 		skb_set_queue_mapping(skb, IEEE80211_AC_VO);
 		skb_put_data(skb, &qoshdr, sizeof(qoshdr));
+
+	}
+
+	if (disable_ofdma) {
+		__le32 htchdr = 0;
+		u16 omi = 0;
+		u8 bw = conn_settings->bw_limit;
+		int i = 0;
+
+
+		htchdr |= cpu_to_le32(IEEE80211_HTC_VHT |
+				      IEEE80211_HTC_HE);
+		i += 2;
+
+		/* Write Aggregate Control */
+		htchdr |= cpu_to_le32(IEEE80211_HTC_A_CTRL_ID_OM << i);
+		i += 4;
+
+		/* OM Control */
+		omi |= IEEE80211_HTC_OM_UL_MU_DISABLE |
+		       IEEE80211_HTC_OM_UL_MU_DATA_DISABLE;
+
+		/* We can't exceed what was negotiated at association, so
+		 * arbitrarily max out NSS here
+		 */
+		omi |= 0x7 << IEEE80211_HTC_OM_RX_NSS_SHIFT;
+		omi |= 0x7 << IEEE80211_HTC_OM_TX_NSTS_SHIFT;
+
+		if (bw > IEEE80211_CONN_BW_LIMIT_160)
+			bw = IEEE80211_CONN_BW_LIMIT_160;
+
+		omi |= bw << IEEE80211_HTC_OM_CHAN_WIDTH_SHIFT;
+
+		htchdr |= cpu_to_le32(omi << i);
+
+		/* Enable +HTC in this frame */
+		nullfunc->frame_control |=
+			cpu_to_le16(IEEE80211_FCTL_ORDER);
+
+		skb_put_data(skb, &htchdr, sizeof(htchdr));
 	}
 
 	if (link) {

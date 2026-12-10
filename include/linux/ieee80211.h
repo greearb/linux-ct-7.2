@@ -294,6 +294,25 @@ static inline u16 ieee80211_sn_sub(u16 sn1, u16 sn2)
 #define IEEE80211_TRIGGER_ULBW_80MHZ		0x2
 #define IEEE80211_TRIGGER_ULBW_160_80P80MHZ	0x3
 
+/* +HTC Fields within QoS Null Function */
+#define IEEE80211_HTC_VHT			0x1
+#define IEEE80211_HTC_HE			0x2
+
+/* +HTC HE A-Control IDs */
+#define IEEE80211_HTC_A_CTRL_ID_OM		0x1
+
+/* +HTC HE Operating Mode Control */
+/* RX NSS is NSS - 1 (i.e. NSS1 = 0) */
+#define IEEE80211_HTC_OM_RX_NSS_SHIFT		0
+/* Channel width aligns with ieee80211_conn_bw_limit up to 160Mhz */
+#define IEEE80211_HTC_OM_CHAN_WIDTH_SHIFT	3
+#define IEEE80211_HTC_OM_UL_MU_DISABLE		0x020
+/* TX NSTS is NSTS - 1 (i.e. NSTS1 = 0) */
+#define IEEE80211_HTC_OM_TX_NSTS_SHIFT		6
+#define IEEE80211_HTC_OM_ER_SU_DISABLE		0x200
+#define IEEE80211_HTC_OM_DL_MU_MIMO_RESOUND_REC 0x400
+#define IEEE80211_HTC_OM_UL_MU_DATA_DISABLE	0x800
+
 struct ieee80211_hdr {
 	__le16 frame_control;
 	__le16 duration_id;
