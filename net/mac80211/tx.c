@@ -6272,8 +6272,7 @@ struct sk_buff *ieee80211_nullfunc_get(struct ieee80211_hw *hw,
 	struct ieee80211_link_data *link = NULL;
 	struct ieee80211_hdr_3addr *nullfunc;
 	struct ieee80211_mgd_assoc_data *assoc_data = ifmgd->assoc_data;
-	struct ieee80211_conn_settings *conn_settings =
-		&assoc_data->link[assoc_data->assoc_link_id].conn;
+	struct ieee80211_conn_settings *conn_settings = NULL;
 	struct sk_buff *skb;
 	bool qos = false;
 	bool disable_ofdma = false;
@@ -6293,9 +6292,13 @@ struct sk_buff *ieee80211_nullfunc_get(struct ieee80211_hw *hw,
 		sta = sta_info_get(sdata, vif->cfg.ap_addr);
 		qos = sta && sta->sta.wme;
 
-		disable_ofdma = qos &&
-			(conn_settings->mode >= IEEE80211_CONN_MODE_HE) &&
-			(conn_settings->conn_flags & IEEE80211_CONN_DISABLE_OFDMA);
+		if (assoc_data) {
+			conn_settings = &assoc_data->link[assoc_data->assoc_link_id].conn;
+
+			disable_ofdma = qos &&
+				(conn_settings->mode >= IEEE80211_CONN_MODE_HE) &&
+				(conn_settings->conn_flags & IEEE80211_CONN_DISABLE_OFDMA);
+		}
 	}
 
 	if (link_id >= 0) {
